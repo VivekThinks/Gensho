@@ -2,7 +2,7 @@ from fastapi import FastAPI
 
 #FASTAPI app
 app = FastAPI(
-    title="Panelix API",
+    title="Gensho API",
     description="AI-powered manga and manhwa translation platform",
     version="0.1.0"
 )

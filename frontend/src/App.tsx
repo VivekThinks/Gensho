@@ -19,8 +19,8 @@ function App() {
     <main className="app">
       <nav className="navbar">
         <div className="brand">
-  <span className="brand-p">P</span>
-  <span>anelix</span>
+  <span className="brand-p">G</span>
+  <span>ensho</span>
 </div>
         <span className="nav-label">AI Manga Translation Agent</span>
       </nav>
@@ -33,7 +33,7 @@ function App() {
           <span>the language barrier.</span>
         </h1>
         <p>
-          Upload a manga or manhwa page. Panelix will analyze the artwork,
+          Upload a manga or manhwa page. Gensho will analyze the artwork,
           understand the dialogue, and translate it while preserving the
           original reading experience.
         </p>
@@ -97,12 +97,12 @@ function App() {
         </button>
 
         <p className="workspace-note">
-          Translation processing will be connected to the Panelix agent next.
+          Translation processing will be connected to the Gensho agent next.
         </p>
       </section>
 
       <footer>
-        <span>Panelix © 2026</span>
+        <span>Gensho © 2026</span>
         <span>Built for readers, powered by AI.</span>
       </footer>
     </main>
