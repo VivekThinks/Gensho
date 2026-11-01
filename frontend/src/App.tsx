@@ -91,10 +91,38 @@ function App() {
           </div>
         )}
 
-        <button className="translate-button" disabled={!selectedFile}>
-          Analyze page
-          <span>→</span>
-        </button>
+        <button
+          className="translate-button"
+          disabled={!selectedFile}
+          onClick={async () => {
+            if (!selectedFile) return
+
+              const formData = new FormData()
+              formData.append('file', selectedFile)
+
+            try {
+              const response = await fetch('http://127.0.0.1:8000/upload', {
+              method: 'POST',
+              body: formData,
+            })
+
+            const result = await response.json()
+
+            if (!response.ok) {
+            throw new Error(result.detail || 'Upload failed')
+            }
+
+        alert(
+          `Upload successful!\nImage: ${result.filename}\nDimensions: ${result.width} × ${result.height}`
+        )
+        } catch (error) {
+        alert(error instanceof Error ? error.message : 'Something went wrong')
+      }
+  }}
+>
+  Analyze page
+  <span>→</span>
+</button>
 
         <p className="workspace-note">
           Translation processing will be connected to the Gensho agent next.
