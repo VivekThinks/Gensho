@@ -1,11 +1,11 @@
 
-# Panelix
+# Gensho
 
 AI-powered manga and manhwa translation platform.
 
 ## About
 
-Panelix aims to make manga and manhwa more accessible through automated text recognition, contextual translation, and image processing.
+Gensho aims to make manga and manhwa more accessible through automated text recognition, contextual translation, and image processing.
 
 ## Planned Features
 
