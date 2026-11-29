@@ -17,3 +17,6 @@ uploads/
 
 # Frontend dependencies
 node_modules/
+
+# images
+backend/*.png

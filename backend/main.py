@@ -1,13 +1,43 @@
-
-from fastapi import FastAPI, UploadFile, File, HTTPException
-from PIL import Image, UnidentifiedImageError
+from contextlib import asynccontextmanager
 from io import BytesIO
+
+import numpy as np
+from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from PIL import Image, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
+
+from .bubbles import background_flatness, group_into_bubbles
+
+# Holds the OCR model so it is loaded once, not on every request
+models = {}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Imported here so /upload still works even if PaddleOCR isn't installed
+    from paddleocr import PaddleOCR
+
+    print("Loading Korean OCR model...")
+    # The document preprocessing steps are meant for photographed paper and
+    # they warp flat artwork, which makes the returned boxes miss the text.
+    models["ocr"] = PaddleOCR(
+        lang="korean",
+        device="cpu",
+        use_doc_orientation_classify=False,
+        use_doc_unwarping=False,
+        use_textline_orientation=False,
+    )
+    print("OCR model ready.")
+    yield
+    models.clear()
+
 
 app = FastAPI(
     title="Gensho API",
-    description="AI-powered manga and manhwa translation agent",
-    version="0.1.0"
+    description="AI-powered manhwa translation agent",
+    version="0.1.0",
+    lifespan=lifespan,
 )
 app.add_middleware(
     CORSMiddleware,
@@ -26,50 +56,107 @@ def home():
     }
 
 
-@app.post("/upload")
-async def upload_image(file: UploadFile = File(...)):
+ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
-    # Check the file extension
-    allowed_extensions = {".png", ".jpg", ".jpeg", ".webp"}
 
+async def read_valid_image(file: UploadFile) -> tuple[Image.Image, str]:
+    """Validate an upload and return (PIL image, filename)."""
     filename = file.filename or ""
     extension = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
 
-    if extension not in allowed_extensions:
-        raise HTTPException(
-            status_code=400,
-            detail="Unsupported file extension."
-        )
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Unsupported file extension.")
 
-    # Read the uploaded file
     contents = await file.read()
 
-    # Limit uploads to 10 MB
-    if len(contents) > 10 * 1024 * 1024:
+    if len(contents) > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
-            detail="Image is too large. Maximum size is 10 MB."
+            detail="Image is too large. Maximum size is 10 MB.",
         )
 
-    # Verify that the file is a valid image
     try:
-        image = Image.open(BytesIO(contents))
-        image.verify()
-
-        image = Image.open(BytesIO(contents))
-
+        Image.open(BytesIO(contents)).verify()
+        image = Image.open(BytesIO(contents))  # verify() invalidates the first handle
+        image.load()
     except (UnidentifiedImageError, OSError):
         raise HTTPException(
             status_code=400,
-            detail="The uploaded file is not a valid image."
+            detail="The uploaded file is not a valid image.",
         )
 
-    # Return image information
+    return image, filename
+
+
+@app.post("/upload")
+async def upload_image(file: UploadFile = File(...)):
+    image, filename = await read_valid_image(file)
+
     return {
         "message": "Image uploaded successfully!",
         "filename": filename,
         "format": image.format,
         "width": image.width,
         "height": image.height,
-        "status": "ready"
+        "status": "ready",
+    }
+
+
+def run_ocr(image: Image.Image, min_confidence: float) -> list[dict]:
+    """Run PaddleOCR on a PIL image and return a clean list of text lines."""
+    # PaddleOCR expects a BGR numpy array (OpenCV style)
+    rgb = np.array(image.convert("RGB"))
+    gray = np.array(image.convert("L"))
+    bgr = rgb[:, :, ::-1]
+
+    detections = []
+    for result in models["ocr"].predict(bgr):
+        for text, score, box in zip(
+            result["rec_texts"], result["rec_scores"], result["rec_boxes"]
+        ):
+            if float(score) < min_confidence or not text.strip():
+                continue
+            x1, y1, x2, y2 = [int(v) for v in box]
+            detections.append(
+                {
+                    "text": text,
+                    "confidence": round(float(score), 4),
+                    "box": [x1, y1, x2, y2],
+                    "flatness": round(background_flatness(gray, [x1, y1, x2, y2]), 3),
+                }
+            )
+
+    # Reading order for vertical-scroll manhwa: top to bottom, then left to right
+    detections.sort(key=lambda d: (d["box"][1], d["box"][0]))
+    return detections
+
+
+@app.post("/ocr")
+async def ocr_image(
+    file: UploadFile = File(...),
+    min_confidence: float = 0.5,
+    min_flatness: float = 0.6,
+):
+    if "ocr" not in models:
+        raise HTTPException(status_code=503, detail="OCR model is not loaded.")
+
+    image, filename = await read_valid_image(file)
+
+    # OCR is CPU-heavy and blocking, so keep it off the event loop
+    detections = await run_in_threadpool(run_ocr, image, min_confidence)
+
+    # Keep dialogue (flat background), skip sound effects and art text
+    kept = [d for d in detections if d["flatness"] >= min_flatness]
+    skipped = [d for d in detections if d["flatness"] < min_flatness]
+
+    bubbles = group_into_bubbles(kept)
+
+    return {
+        "filename": filename,
+        "width": image.width,
+        "height": image.height,
+        "count": len(bubbles),
+        "bubbles": bubbles,
+        "skipped": skipped,
     }
