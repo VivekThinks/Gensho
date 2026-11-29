@@ -9,8 +9,8 @@ Gensho aims to make manhwa more accessible through automated text recognition, c
 
 ## Planned Features
 
-- Manga page uploads
-- Japanese and Korean OCR
+- Manhwa page uploads
+- Korean OCR
 - English translation
 - Speech bubble text replacement
 - Chapter-level translation
