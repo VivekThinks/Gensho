@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Gensho",
+  "version": "0.1.0",
+  "description": "Translate Korean manhwa pages to English.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Gensho",
+    "default_popup": "popup.html"
+  }
+}

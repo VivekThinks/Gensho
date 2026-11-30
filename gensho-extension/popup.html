@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { width: 240px; margin: 0; padding: 16px; background: #15121d; color: #e9e4ff;
+             font: 14px system-ui, sans-serif; }
+      h1 { margin: 0 0 4px; font-size: 18px; }
+      p { margin: 0 0 14px; color: #99938c; font-size: 12px; }
+      button { width: 100%; padding: 10px; margin-bottom: 8px; border: 0; border-radius: 8px;
+               font: 600 14px system-ui, sans-serif; cursor: pointer; }
+      #translate { background: #a78bfa; color: #15121d; }
+      #restore { background: #2a2438; color: #e9e4ff; }
+      #message { min-height: 16px; color: #fbbf24; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>Gensho</h1>
+    <p>Korean manhwa to English</p>
+    <button id="translate">Translate this page</button>
+    <button id="restore">Show originals</button>
+    <div id="message"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>
