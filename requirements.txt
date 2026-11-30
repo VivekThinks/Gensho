@@ -5,3 +5,5 @@ Pillow
 numpy
 paddlepaddle
 paddleocr
+google-genai
+python-dotenv

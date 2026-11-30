@@ -1,3 +1,4 @@
+import time
 from contextlib import asynccontextmanager
 from io import BytesIO
 
@@ -8,6 +9,8 @@ from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 from .bubbles import background_flatness, group_into_bubbles
+from .render import render_translations, to_data_url
+from .translate import TranslationError, translate_bubbles
 
 # Holds the OCR model so it is loaded once, not on every request
 models = {}
@@ -137,20 +140,45 @@ async def ocr_image(
     file: UploadFile = File(...),
     min_confidence: float = 0.5,
     min_flatness: float = 0.6,
+    translate: bool = True,
 ):
     if "ocr" not in models:
         raise HTTPException(status_code=503, detail="OCR model is not loaded.")
 
+    request_started = time.perf_counter()
     image, filename = await read_valid_image(file)
 
     # OCR is CPU-heavy and blocking, so keep it off the event loop
+    ocr_started = time.perf_counter()
     detections = await run_in_threadpool(run_ocr, image, min_confidence)
+    print(f"[ocr] {len(detections)} line(s) in {time.perf_counter() - ocr_started:.1f}s")
 
     # Keep dialogue (flat background), skip sound effects and art text
     kept = [d for d in detections if d["flatness"] >= min_flatness]
     skipped = [d for d in detections if d["flatness"] < min_flatness]
 
     bubbles = group_into_bubbles(kept)
+
+    # Translate all bubbles on the page in one request. If it fails we still
+    # return the OCR result and report the problem, instead of a hard error.
+    translation_error = None
+    for bubble in bubbles:
+        bubble["translation"] = None
+    if translate and bubbles:
+        try:
+            translations = await run_in_threadpool(translate_bubbles, bubbles, image)
+            for bubble in bubbles:
+                bubble["translation"] = translations.get(bubble["id"])
+        except TranslationError as error:
+            translation_error = str(error)
+
+    # Erase the Korean and letter the English into each translated bubble
+    rendered_image = None
+    if any(bubble["translation"] for bubble in bubbles):
+        rendered = await run_in_threadpool(render_translations, image, bubbles)
+        rendered_image = to_data_url(rendered)
+
+    print(f"[total] {time.perf_counter() - request_started:.1f}s for {filename}")
 
     return {
         "filename": filename,
@@ -159,4 +187,6 @@ async def ocr_image(
         "count": len(bubbles),
         "bubbles": bubbles,
         "skipped": skipped,
+        "translation_error": translation_error,
+        "rendered_image": rendered_image,
     }

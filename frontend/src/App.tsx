@@ -13,6 +13,7 @@ type Detection = {
 type Bubble = Detection & {
   id: number
   line_count: number
+  translation: string | null
 }
 
 type OcrResponse = {
@@ -22,6 +23,8 @@ type OcrResponse = {
   count: number
   bubbles: Bubble[]
   skipped: Detection[]
+  translation_error: string | null
+  rendered_image: string | null
 }
 
 function App() {
@@ -75,9 +78,9 @@ function App() {
     <main className="app">
       <nav className="navbar">
         <div className="brand">
-          <span className="brand-p">G</span>
-          <span>ensho</span>
-        </div>
+  <span className="brand-p">G</span>
+  <span>ensho</span>
+</div>
         <span className="nav-label">AI Manhwa Translation Agent</span>
       </nav>
 
@@ -154,7 +157,7 @@ function App() {
           disabled={!selectedFile || loading}
           onClick={analyzePage}
         >
-          {loading ? 'Reading page...' : 'Analyze page'}
+          {loading ? 'Reading and translating...' : 'Analyze page'}
           <span>→</span>
         </button>
 
@@ -162,6 +165,19 @@ function App() {
 
         {ocr && preview && (
           <div style={{ marginTop: 24 }}>
+            {ocr.rendered_image && (
+              <div style={{ marginBottom: 28 }}>
+                <h3 style={{ fontSize: 15, margin: '0 0 10px' }}>
+                  Translated page
+                </h3>
+                <img
+                  src={ocr.rendered_image}
+                  alt="Translated page"
+                  style={{ width: '100%', display: 'block' }}
+                />
+              </div>
+            )}
+
             <h3 style={{ fontSize: 15, margin: '0 0 10px' }}>
               Detected bubbles ({ocr.count})
             </h3>
@@ -200,7 +216,7 @@ function App() {
                 return (
                   <div
                     key={b.id}
-                    title={`${b.text} (${(b.confidence * 100).toFixed(1)}%)`}
+                    title={`${b.text}${b.translation ? ' → ' + b.translation : ''}`}
                     style={{
                       position: 'absolute',
                       left: `${(x1 / ocr.width) * 100}%`,
@@ -234,15 +250,28 @@ function App() {
 
             <ol style={{ marginTop: 16, paddingLeft: 20, fontSize: 14 }}>
               {ocr.bubbles.map((b) => (
-                <li key={b.id}>
-                  {b.text}{' '}
-                  <span style={{ color: '#99938c' }}>
-                    ({(b.confidence * 100).toFixed(0)}%, {b.line_count}{' '}
-                    {b.line_count === 1 ? 'line' : 'lines'})
-                  </span>
+                <li key={b.id} style={{ marginBottom: 10 }}>
+                  <div>
+                    {b.text}{' '}
+                    <span style={{ color: '#99938c' }}>
+                      ({(b.confidence * 100).toFixed(0)}%, {b.line_count}{' '}
+                      {b.line_count === 1 ? 'line' : 'lines'})
+                    </span>
+                  </div>
+                  {b.translation && (
+                    <div style={{ color: '#c4b5fd', fontWeight: 600 }}>
+                      → {b.translation}
+                    </div>
+                  )}
                 </li>
               ))}
             </ol>
+
+            {ocr.translation_error && (
+              <p style={{ color: '#fbbf24', fontSize: 13 }}>
+                Translation problem: {ocr.translation_error}
+              </p>
+            )}
 
             {ocr.skipped.length > 0 && (
               <p style={{ color: '#99938c', fontSize: 12 }}>
@@ -254,7 +283,7 @@ function App() {
         )}
 
         <p className="workspace-note">
-          Next up: translate each bubble.
+          Next up: erase the original text and write the English in.
         </p>
       </section>
 
