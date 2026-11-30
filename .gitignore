@@ -20,3 +20,4 @@ node_modules/
 
 # images
 backend/*.png
+gensho-extension/testpage/panel*
