@@ -24,3 +24,6 @@ gensho-extension/testpage/panel*
 
 #db
 backend/gensho.db
+
+#test
+backend/debug_pages/

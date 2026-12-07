@@ -7,6 +7,7 @@
   window.__genshoLoaded = true;
 
   const MIN_SIZE = 300; // ignore icons, avatars, ads and thumbnails
+  const CONCURRENCY = 3; // images translated at the same time
 
   let badge = null;
   let hideTimer = null;
@@ -58,10 +59,9 @@
     let done = 0;
     let translated = 0;
     let failed = 0;
+    let next = 0;
 
-    // One at a time: OCR on the backend is heavy
-    for (const img of panels) {
-      showStatus(`Gensho: translating ${done + 1} of ${panels.length}...`);
+    async function translateOne(img) {
       img.dataset.genshoState = "working";
       img.style.outline = "3px solid #a78bfa";
 
@@ -90,7 +90,18 @@
 
       img.style.outline = "";
       done++;
+      showStatus(`Gensho: translated ${done} of ${panels.length}...`);
     }
+
+    // A few images at once: while one waits on the AI, another is being read
+    async function worker() {
+      while (next < panels.length) {
+        await translateOne(panels[next++]);
+      }
+    }
+
+    showStatus(`Gensho: translating ${panels.length} images...`);
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, panels.length) }, worker));
 
     let summary = `Gensho: translated ${translated} of ${panels.length} images`;
     if (failed) summary += `. ${failed} failed (is the backend running? see the console)`;

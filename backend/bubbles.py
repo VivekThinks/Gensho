@@ -10,6 +10,26 @@
 import numpy as np
 
 
+def hangul_count(text: str) -> int:
+    return sum("\uac00" <= ch <= "\ud7a3" for ch in text)
+
+
+def is_sound_effect(det: dict) -> bool:
+    """Big one-to-three syllable lettering (콰, 앙, 후웅, 억...) is a sound effect.
+
+    Real speech and captions are set much smaller (a line is rarely over ~90px tall). Sound effects must never be
+    grouped with nearby dialogue, translated, or painted over.
+    """
+    x1, y1, x2, y2 = det["box"]
+    height, width = y2 - y1, x2 - x1
+    chars = hangul_count(det["text"])
+    if chars == 0:
+        return False
+    # Big captions reach ~130px tall on a 690px-wide page; sound effects measured
+    # 260-420px. Judge by height so wide captions are never caught.
+    return height >= 170 and chars <= 3
+
+
 def background_flatness(gray: np.ndarray, box: list[int]) -> float:
     """How flat is the background around a text box? 1.0 = perfectly flat.
 
@@ -110,3 +130,59 @@ def group_into_bubbles(detections: list[dict]) -> list[dict]:
     for index, bubble in enumerate(bubbles, start=1):
         bubble["id"] = index
     return bubbles
+
+
+def merge_row_fragments(bubbles: list[dict], gray: np.ndarray) -> list[dict]:
+    """Join pieces of one caption that the OCR split apart on the same row.
+
+    Big stylised captions on a plain page are often read as two boxes with a letter
+    or two missed in between. If two boxes share a row, sit close together, and the
+    page around the pair is plain (no bubble outline between them), they are one
+    sentence: merge them so it is translated as one and the gap is erased with it.
+    """
+    items = [dict(b) for b in bubbles]
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                a, b = items[i], items[j]
+                ba, bb = a["box"], b["box"]
+                height = min(ba[3] - ba[1], bb[3] - bb[1])
+                row_overlap = min(ba[3], bb[3]) - max(ba[1], bb[1])
+                if row_overlap < 0.6 * height:
+                    continue
+                gap = max(ba[0], bb[0]) - min(ba[2], bb[2])
+                line_h = max(
+                    (ba[3] - ba[1]) / max(a.get("line_count", 1), 1),
+                    (bb[3] - bb[1]) / max(b.get("line_count", 1), 1),
+                )
+                if gap > 3.0 * line_h or line_h < 40:  # small text is normal dialogue
+                    continue
+                h_a, h_b = ba[3] - ba[1], bb[3] - bb[1]
+                if min(h_a, h_b) < 0.6 * max(h_a, h_b):  # different type sizes: not one caption
+                    continue
+                box = [
+                    min(ba[0], bb[0]), min(ba[1], bb[1]),
+                    max(ba[2], bb[2]), max(ba[3], bb[3]),
+                ]
+                # words of one line sitting right next to each other need less proof
+                needed = 0.75 if gap <= 1.0 * line_h else 0.9
+                if background_flatness(gray, box) < needed:
+                    continue
+                left, right = (a, b) if ba[0] <= bb[0] else (b, a)
+                items[i] = {
+                    "text": f"{left['text']} {right['text']}",
+                    "confidence": min(a["confidence"], b["confidence"]),
+                    "box": box,
+                    "line_count": max(a.get("line_count", 1), b.get("line_count", 1)),
+                }
+                del items[j]
+                merged = True
+                break
+            if merged:
+                break
+    items.sort(key=lambda d: (d["box"][1], d["box"][0]))
+    for index, item in enumerate(items, start=1):
+        item["id"] = index
+    return items

@@ -19,6 +19,7 @@ import argparse
 import json
 import statistics
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -68,10 +69,10 @@ def summarize(rows: list[dict], labels: dict) -> dict:
     return summary
 
 
-def run(folder: Path, url: str, translate: bool, labels: dict) -> list[dict]:
+def run(folder: Path, url: str, translate: bool, labels: dict, workers: int = 1) -> list[dict]:
     files = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_TYPES)
-    rows = []
-    for index, path in enumerate(files, start=1):
+
+    def one(index: int, path: Path) -> dict:
         started = time.perf_counter()
         row = {"name": path.name, "ok": False, "seconds": 0.0, "bubbles": 0, "skipped": 0}
         try:
@@ -101,11 +102,14 @@ def run(folder: Path, url: str, translate: bool, labels: dict) -> list[dict]:
             + (f"{row['seconds']:.1f}s, {row['bubbles']} bubbles, {row['skipped']} skipped"
                if row["ok"] else f"FAILED ({row.get('error')})")
         )
-        rows.append(row)
-    return rows
+        return row
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futures = [pool.submit(one, i, p) for i, p in enumerate(files, start=1)]
+        return [f.result() for f in futures]
 
 
-def report(summary: dict, translate: bool) -> None:
+def report(summary: dict, translate: bool, wall: float = 0.0, workers: int = 1) -> None:
     print("\n=== Gensho results ===")
     print(f"Pages: {summary['pages']} ({summary['failed']} failed)")
     if "mean_seconds" in summary:
@@ -113,6 +117,9 @@ def report(summary: dict, translate: bool) -> None:
         print(f"Time per page ({what}):")
         print(f"  mean {summary['mean_seconds']:.1f}s   median {summary['median_seconds']:.1f}s"
               f"   95th percentile {summary['p95_seconds']:.1f}s")
+    if wall:
+        print(f"Whole folder: {wall:.0f}s with {workers} page(s) at a time "
+              f"= {wall / max(1, summary['pages']):.1f}s per page effective")
     if "expected_bubbles" in summary:
         print(f"Bubbles found: {summary['found_bubbles']} vs {summary['expected_bubbles']} "
               f"counted by hand on {summary['labelled_pages']} pages")
@@ -129,8 +136,10 @@ if __name__ == "__main__":
     parser.add_argument("--labels", type=Path)
     parser.add_argument("--url", default="http://127.0.0.1:8000")
     parser.add_argument("--translate", action="store_true", help="include the AI translation step")
+    parser.add_argument("--workers", type=int, default=1, help="pages sent at the same time (like the extension)")
     args = parser.parse_args()
 
     label_data = json.loads(args.labels.read_text(encoding="utf-8")) if args.labels else {}
-    results = run(args.folder, args.url, args.translate, label_data)
-    report(summarize(results, label_data), args.translate)
+    started = time.perf_counter()
+    results = run(args.folder, args.url, args.translate, label_data, args.workers)
+    report(summarize(results, label_data), args.translate, time.perf_counter() - started, args.workers)

@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS translation_cache (
     translations TEXT NOT NULL,
     created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS ocr_cache (
+    cache_key  TEXT PRIMARY KEY,
+    detections TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -166,4 +171,25 @@ def cache_put(key: str, translations: dict[int, str]) -> None:
         conn.execute(
             "INSERT OR REPLACE INTO translation_cache (cache_key, translations) VALUES (?, ?)",
             (key, json.dumps(translations, ensure_ascii=False)),
+        )
+
+
+def ocr_key(image, min_confidence: float) -> str:
+    """Hash of the page's pixels (plus the OCR settings), so the same page is never read twice."""
+    digest = hashlib.sha256(image.convert("RGB").tobytes())
+    digest.update(f"|{image.width}x{image.height}|{min_confidence}|{os.getenv('OCR_DET_MODEL', '')}".encode())
+    return digest.hexdigest()
+
+
+def ocr_get(key: str) -> list[dict] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT detections FROM ocr_cache WHERE cache_key = ?", (key,)).fetchone()
+    return json.loads(row["detections"]) if row else None
+
+
+def ocr_put(key: str, detections: list[dict]) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO ocr_cache (cache_key, detections) VALUES (?, ?)",
+            (key, json.dumps(detections, ensure_ascii=False)),
         )

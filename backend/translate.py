@@ -49,17 +49,32 @@ and the context to decide tone, pronouns, and who is speaking.
 Rules:
 - Dialogue is casual spoken Korean full of slang and idioms. Pick the sense that
   fits the scene and the series, not the first dictionary meaning.
-- Korean usually drops the subject and pronouns. Never invent "I", "my", "we" or
-  "you" unless the Korean says so (내, 제, 우리, 너...) or the scene makes it
-  unmistakable. Prefer natural English that needs no pronoun, and work out who is
-  being spoken to from the scene.
+- Korean drops subjects and pronouns, but natural English needs them. Work out
+  who is speaking and who is addressed from the scene, the other bubbles and the
+  image, then use "I", "you", "he", "she", "we" or "they" the way a fluent
+  English speaker would. Statements about oneself ("그럴 수 없어", "갈게") are
+  usually "I"; questions and commands are usually "you". Only leave the pronoun
+  out when English would sound natural without it (short commands like "Get out.").
+  Never turn a sentence into something with no subject at all just because
+  the Korean had none. When it is truly unclear, pick the most likely reading
+  and keep the sentence natural.
 - If an image of the page is attached, use it to see who is speaking and who is
   being addressed (a bubble's tail points at its speaker). Never describe the image.
 - Keep the speaker's attitude: commands stay commands, insults stay insults.
 - Translate meaning and tone, not word for word.
 - Keep each translation short enough to fit in a speech bubble.
 - Do not add notes, explanations, or quotation marks.
-- If a bubble is not real Korean text (OCR noise), use an empty string.
+- Every bubble that contains Korean words gets a translation, including insults,
+  profanity and one-word shouts (e.g. "새끼야!" is something like "You bastard!").
+  Keep the intensity; never leave a real bubble empty.
+- Use an empty string only if a bubble is not real Korean text (OCR noise).
+- Items marked "kind": "art" are text found on the artwork, outside any speech
+  bubble. If it is narration, a caption, a location/time card, a title, a thought,
+  or a sign that matters for understanding the story, translate it. If it is a
+  sentence, a shout or insult someone says, or any readable words (even when the
+  speech bubble around them is jagged or irregular), translate it. Use an empty
+  string for every sound effect, even big stylised ones (후웅, 콰, 쾅, 휙, 퍽, 탁 and
+  similar), and for OCR noise. Never translate sound effects. Use these items as context for the dialogue too.
 
 Return only JSON: a list with one object per input bubble, like
 [{"id": 1, "translation": "..."}]"""
@@ -110,7 +125,11 @@ def build_prompt(bubbles: list[dict], series: dict | None = None) -> str:
         parts.append(f"Glossary hints (use when they fit the scene):\n{lines}")
 
     bubble_json = json.dumps(
-        [{"id": b["id"], "text": b["text"]} for b in bubbles], ensure_ascii=False
+        [
+            {"id": b["id"], "text": b["text"], **({"kind": "art"} if b.get("art") else {})}
+            for b in bubbles
+        ],
+        ensure_ascii=False
     )
     parts.append(f"Bubbles:\n{bubble_json}")
     return "\n\n".join(parts)
