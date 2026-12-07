@@ -26,6 +26,7 @@ load_dotenv(Path(__file__).parent / ".env")
 # When one is overloaded (503) or rate limited (429), the next attempt uses the
 # next model in the list.
 DEFAULT_MODELS = "gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash"
+DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5"
 MAX_ATTEMPTS = 3
 
 # Give up on a model that hasn't answered in this many seconds and try the next
@@ -76,17 +77,34 @@ def _load_glossary() -> dict[str, str]:
         return {}
 
 
-def build_prompt(bubbles: list[dict]) -> str:
-    """Assemble series context, matching glossary hints, and the bubbles."""
+def build_prompt(bubbles: list[dict], series: dict | None = None) -> str:
+    """Assemble series context, matching glossary hints, and the bubbles.
+
+    `series` is a profile from db.get_series() (summary, tone, characters,
+    glossary). Without one, the SERIES_CONTEXT line in .env is used instead.
+    """
     parts = []
+    series = series or {}
 
-    context = os.getenv("SERIES_CONTEXT", "").strip()
-    if context:
-        parts.append(f"Series context: {context}")
+    if series.get("summary") or series.get("tone"):
+        parts.append(
+            f"Series: {series.get('name', '')}. {series.get('summary', '')} "
+            f"Dialogue tone: {series.get('tone', '')}".strip()
+        )
+    else:
+        context = os.getenv("SERIES_CONTEXT", "").strip()
+        if context:
+            parts.append(f"Series context: {context}")
 
-    # Only include glossary terms that actually appear on this page
+    if series.get("characters"):
+        lines = "\n".join(f"- {n}: {d}" for n, d in series["characters"].items())
+        parts.append(f"Characters:\n{lines}")
+
+    # Series glossary wins over the global glossary.json. Only terms that
+    # actually appear on this page are included, to keep the prompt short.
     page_text = " ".join(b["text"] for b in bubbles)
-    hints = {k: v for k, v in _load_glossary().items() if k in page_text}
+    glossary = {**_load_glossary(), **series.get("glossary", {})}
+    hints = {k: v for k, v in glossary.items() if k in page_text}
     if hints:
         lines = "\n".join(f"- {term}: {hint}" for term, hint in hints.items())
         parts.append(f"Glossary hints (use when they fit the scene):\n{lines}")
@@ -107,15 +125,62 @@ def _image_bytes(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
+def provider() -> str:
+    """Which AI service to use: PROVIDER=gemini or PROVIDER=claude in backend/.env.
+
+    If PROVIDER isn't set, it uses whichever API key you have (Claude first).
+    """
+    choice = os.getenv("PROVIDER", "").strip().lower()
+    if choice in ("gemini", "claude"):
+        return choice
+    if os.getenv("ANTHROPIC_API_KEY") and not os.getenv("GEMINI_API_KEY"):
+        return "claude"
+    return "gemini"
+
+
 def _model_list() -> list[str]:
-    raw = os.getenv("GEMINI_MODEL", DEFAULT_MODELS)
+    if provider() == "claude":
+        raw = os.getenv("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL)
+    else:
+        raw = os.getenv("GEMINI_MODEL", DEFAULT_MODELS)
     return [name.strip() for name in raw.split(",") if name.strip()]
+
+
+def _call_claude(payload: str, image: Image.Image | None, model: str) -> str:
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise TranslationError("ANTHROPIC_API_KEY is missing. Add it to backend/.env")
+
+    import base64
+
+    import anthropic  # pip install anthropic
+
+    client = anthropic.Anthropic(api_key=api_key)
+    content: list = []
+    if image is not None and os.getenv("SEND_IMAGE", "1") != "0":
+        data = base64.standard_b64encode(_image_bytes(image)).decode()
+        content.append(
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}
+        )
+    content.append({"type": "text", "text": payload})
+
+    response = client.messages.create(
+        model=model,
+        max_tokens=4096,
+        system=SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": content}],
+    )
+    return "".join(block.text for block in response.content if block.type == "text")
 
 
 def _call_model(
     payload: str, image: Image.Image | None = None, model: str = ""
 ) -> str:
-    """Send the prompt to Gemini and return the raw text of its reply."""
+    """Send the prompt to the chosen AI service and return the raw text of its reply."""
+    model = model or _model_list()[0]
+    if provider() == "claude":
+        return _call_claude(payload, image, model)
+
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise TranslationError("GEMINI_API_KEY is missing. Add it to backend/.env")
@@ -142,7 +207,7 @@ def _call_model(
         config["thinking_config"] = types.ThinkingConfig(thinking_level=THINKING_LEVEL)
 
     response = client.models.generate_content(
-        model=model or _model_list()[0],
+        model=model,
         contents=contents,
         config=types.GenerateContentConfig(**config),
     )
@@ -183,7 +248,7 @@ MOCK_LINES = [
 
 
 def translate_bubbles(
-    bubbles: list[dict], image: Image.Image | None = None
+    bubbles: list[dict], image: Image.Image | None = None, series: dict | None = None
 ) -> dict[int, str]:
     """Translate bubbles (dicts with 'id' and 'text'). Returns {id: English}.
 
@@ -198,7 +263,7 @@ def translate_bubbles(
         print("[translate] MOCK mode: using fake English, no API call")
         return {b["id"]: MOCK_LINES[i % len(MOCK_LINES)] for i, b in enumerate(bubbles)}
 
-    payload = build_prompt(bubbles)
+    payload = build_prompt(bubbles, series)
 
     models = _model_list()
     last_error: Exception | None = None

@@ -11,12 +11,17 @@
                font: 600 14px system-ui, sans-serif; cursor: pointer; }
       #translate { background: #a78bfa; color: #15121d; }
       #restore { background: #2a2438; color: #e9e4ff; }
+      input { width: 100%; box-sizing: border-box; padding: 9px; margin-bottom: 8px; border: 1px solid #3a3350;
+              border-radius: 8px; background: #1d1829; color: #e9e4ff; font: 14px system-ui, sans-serif; }
+      #research { background: #2a2438; color: #e9e4ff; }
       #message { min-height: 16px; color: #fbbf24; font-size: 12px; }
     </style>
   </head>
   <body>
     <h1>Gensho</h1>
     <p>Korean manhwa to English</p>
+    <input id="series" placeholder="Series name (e.g. Lookism)" />
+    <button id="research">Research this series</button>
     <button id="translate">Translate this page</button>
     <button id="restore">Show originals</button>
     <div id="message"></div>

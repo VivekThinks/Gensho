@@ -1,3 +1,4 @@
+import os
 import time
 from contextlib import asynccontextmanager
 from io import BytesIO
@@ -6,8 +7,11 @@ import numpy as np
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from . import db
+from .agent import research_series
 from .bubbles import background_flatness, group_into_bubbles
 from .render import render_translations, to_data_url
 from .translate import TranslationError, translate_bubbles
@@ -141,6 +145,7 @@ async def ocr_image(
     min_confidence: float = 0.5,
     min_flatness: float = 0.6,
     translate: bool = True,
+    series: str | None = None,
 ):
     if "ocr" not in models:
         raise HTTPException(status_code=503, detail="OCR model is not loaded.")
@@ -162,15 +167,29 @@ async def ocr_image(
     # Translate all bubbles on the page in one request. If it fails we still
     # return the OCR result and report the problem, instead of a hard error.
     translation_error = None
+    cache_hit = False
     for bubble in bubbles:
         bubble["translation"] = None
     if translate and bubbles:
-        try:
-            translations = await run_in_threadpool(translate_bubbles, bubbles, image)
-            for bubble in bubbles:
-                bubble["translation"] = translations.get(bubble["id"])
-        except TranslationError as error:
-            translation_error = str(error)
+        series_profile = db.get_series(series) if series else None
+        # Fake mock output must never be saved as if it were a real translation
+        use_cache = os.getenv("MOCK_TRANSLATION", "0") != "1"
+        key = db.cache_key(bubbles, series_profile)
+        translations = db.cache_get(key) if use_cache else None
+        if translations is not None:
+            cache_hit = True
+            print(f"[cache] hit for {filename}")
+        else:
+            try:
+                translations = await run_in_threadpool(
+                    translate_bubbles, bubbles, image, series_profile
+                )
+                if use_cache:
+                    db.cache_put(key, translations)
+            except TranslationError as error:
+                translation_error = str(error)
+        for bubble in bubbles:
+            bubble["translation"] = (translations or {}).get(bubble["id"])
 
     # Erase the Korean and letter the English into each translated bubble
     rendered_image = None
@@ -188,5 +207,49 @@ async def ocr_image(
         "bubbles": bubbles,
         "skipped": skipped,
         "translation_error": translation_error,
+        "cache_hit": cache_hit,
         "rendered_image": rendered_image,
     }
+
+
+class TermBody(BaseModel):
+    term: str
+    hint: str
+
+
+@app.post("/series/{name}/research")
+async def research(name: str):
+    """Run the research agent for a series and save what it finds."""
+    started = time.perf_counter()
+    try:
+        result = await run_in_threadpool(research_series, name)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except Exception as error:  # missing key, API outage...
+        raise HTTPException(status_code=502, detail=f"Research failed: {str(error)[:200]}")
+    result["seconds"] = round(time.perf_counter() - started, 1)
+    return result
+
+
+@app.get("/series/{name}")
+def get_series(name: str):
+    profile = db.get_series(name)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="No profile for that series yet.")
+    return profile
+
+
+@app.put("/series/{name}/glossary")
+def put_term(name: str, body: TermBody):
+    """Add or fix a glossary term by hand. The agent won't overwrite it later."""
+    if not body.term.strip() or not body.hint.strip():
+        raise HTTPException(status_code=400, detail="Term and hint can't be empty.")
+    db.set_term(name, body.term, body.hint)
+    return db.get_series(name)
+
+
+@app.delete("/series/{name}/glossary/{term}")
+def remove_term(name: str, term: str):
+    if not db.delete_term(name, term):
+        raise HTTPException(status_code=404, detail="Term not found.")
+    return db.get_series(name)

@@ -8,6 +8,12 @@ const API_URL = "http://127.0.0.1:8000";
 const EXTENSIONS = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message.type === "RESEARCH_SERIES") {
+    researchSeries(message.name)
+      .then(sendResponse)
+      .catch((error) => sendResponse({ ok: false, error: String(error) }));
+    return true;
+  }
   if (message.type !== "TRANSLATE_IMAGE") return;
 
   translateImage(message.url)
@@ -32,7 +38,10 @@ async function translateImage(url) {
   const form = new FormData();
   form.append("file", blob, `page.${extension}`);
 
-  const apiResponse = await fetch(`${API_URL}/ocr`, { method: "POST", body: form });
+  // The series name typed in the popup lets the backend use that series' profile
+  const { series } = await chrome.storage.local.get("series");
+  const query = series ? `?series=${encodeURIComponent(series)}` : "";
+  const apiResponse = await fetch(`${API_URL}/ocr${query}`, { method: "POST", body: form });
   const data = await apiResponse.json();
   if (!apiResponse.ok) {
     return { ok: false, error: data.detail || `Backend error (HTTP ${apiResponse.status})` };
@@ -42,5 +51,19 @@ async function translateImage(url) {
     ok: true,
     dataUrl: data.rendered_image, // null when the page had no dialogue to translate
     translationError: data.translation_error,
+  };
+}
+
+// Asks the backend's research agent to build a profile for a series
+async function researchSeries(name) {
+  const response = await fetch(`${API_URL}/series/${encodeURIComponent(name)}/research`, {
+    method: "POST",
+  });
+  const data = await response.json();
+  if (!response.ok) return { ok: false, error: data.detail || `HTTP ${response.status}` };
+  return {
+    ok: true,
+    terms: Object.keys(data.profile.glossary).length,
+    characters: Object.keys(data.profile.characters).length,
   };
 }
