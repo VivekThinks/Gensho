@@ -18,9 +18,7 @@ Gensho replaces original Korean lettering with English translations while preser
 
 See Gensho in action, from opening the Chrome extension and initiating a translation to processing an entire webtoon chapter.
 
-\<p align="center">   \<a href="docs/demo.mp4">     \<strong>▶ Watch the Gensho Demo\</strong>   \</a> \</p>
-
----
+[▶ Watch the Gensho Demo](docs/demo.mp4)
 
 ## Performance
 
