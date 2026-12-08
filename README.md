@@ -12,7 +12,7 @@ Built with Python, computer vision, and LLM-powered agents, Gensho combines OCR,
 
 Gensho replaces original Korean lettering with English translations while preserving the original artwork and speech bubble layout.
 
-![Gensho before and after comparison](docs/gensho-before-after.png)
+<img src="docs/gensho-before-after.png" alt="Gensho before and after comparison" width="600">
 
 ## Demo
 
